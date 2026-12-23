@@ -622,11 +622,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       String? link,
       bool? closeButton,
       String? closeOption}) {
-    // StrongDesk QS: mesmo com os avisos escondidos, mantém o "Instalar"
+    // StrongDesk QS: mesmo com os avisos escondidos, mantém o "Instalar" e o "Atualizar"
     // (necessário para o acesso sem supervisão).
     if (bind.mainGetBuildinOption(key: kOptionHideHelpCards) == 'Y' &&
         content != 'install_daemon_tip' &&
-        content != 'install_tip') {
+        content != 'install_tip' &&
+        content != 'Your installation is lower version.') {
       return const SizedBox();
     }
     void closeCard() async {

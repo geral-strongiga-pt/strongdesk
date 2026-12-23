@@ -150,6 +150,25 @@ pub fn core_main() -> Option<CoreMainAction> {
         args.push("--install".to_owned());
         flutter_args.push("--install".to_string());
     }
+    // StrongDesk QS: um executável mais recente do que a versão instalada abre logo a
+    // página de instalação. Sem isto, se a janela da versão antiga estiver aberta (mesmo
+    // escondida), o executável novo só a traz para a frente e não há como atualizar.
+    #[cfg(windows)]
+    if args.is_empty()
+        && !_is_elevate
+        && !_is_run_as_system
+        && !no_server
+        && config::is_incoming_only()
+        && !config::is_disable_installation()
+        && crate::platform::is_installed()
+        && !crate::platform::is_cur_exe_the_installed()
+        && crate::ui_interface::is_installed_lower_version()
+    {
+        match crate::run_me(vec!["--install"]) {
+            Ok(_) => return None,
+            Err(err) => log::error!("Failed to open the install page: {}", err),
+        }
+    }
     if args.contains(&"--noinstall".to_string()) {
         args.clear();
     }
