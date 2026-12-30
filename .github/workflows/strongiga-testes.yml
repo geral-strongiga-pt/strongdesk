@@ -1,0 +1,31 @@
+name: Strongiga Testes
+
+# Rápido: os endereços de onde o StrongDesk aceita versões novas.
+on:
+  push:
+    paths: ["src/strongiga_update.rs", ".github/workflows/strongiga-testes.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  enderecos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cat > hbb.rs <<'F'
+          pub type ResultType<T> = Result<T, String>;
+          #[macro_export]
+          macro_rules! bail { ($($a:tt)*) => { return Err(format!($($a)*)) }; }
+          pub mod config { pub static APP_NAME: std::sync::RwLock<String> = std::sync::RwLock::new(String::new()); }
+          F
+          cat > t.rs <<'F'
+          #![allow(dead_code)]
+          #[path = "src/strongiga_update.rs"]
+          mod strongiga_update;
+          pub fn get_app_name() -> String { hbb_common::config::APP_NAME.read().unwrap().clone() }
+          F
+          rustc --edition 2021 --crate-type rlib --crate-name hbb_common hbb.rs
+          rustc --edition 2021 --test --extern hbb_common=libhbb_common.rlib t.rs -o t
+          ./t

@@ -64,6 +64,8 @@ env:
   STRONGIGA_EXE: "StrongDesk-QS"
   # Strongiga: nome da app (app-name da configuração); o instalador procura <app-name>.exe
   STRONGIGA_APP: "StrongDesk-QS"
+  # Strongiga: número da compilação, para o programa saber se há uma mais recente no portal
+  STRONGIGA_BUILD: "${{ github.run_number }}"
   VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
   # vcpkg version: 2026.07.29
   # If we change the `VCPKG COMMIT_ID`, please remember:
@@ -548,6 +550,17 @@ jobs:
           mkdir -p ./SignOutput
           mv ./target/release/rustdesk-portable-packer.exe ./SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.exe
 
+      # StronGiga: instalador comum (Inno Setup). É também o ficheiro das atualizações do portal.
+      - name: Strongiga - instalador
+        if: env.UPLOAD_ARTIFACT == 'true' && matrix.job.arch == 'x86_64'
+        shell: powershell
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $app = if ($env:STRONGIGA_APP) { $env:STRONGIGA_APP } else { $env:STRONGIGA_EXE }
+          & $iscc /Qp "/DApp=$app" "/DVersao=$env:VERSION" "/DNumero=$env:STRONGIGA_BUILD" "/DOrigem=$PWD\rustdesk" "/DSaida=$PWD\SignOutput" res\instalador\StrongDesk.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC devolveu $LASTEXITCODE" }
+
       - name: Add MSBuild to PATH
         uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
         with:
@@ -654,7 +667,9 @@ jobs:
       - name: Strongiga exe name
         if: env.UPLOAD_ARTIFACT == 'true' && matrix.job.arch == 'x86_64'
         shell: bash
-        run: cp ./SignOutput/rustdesk-${{ env.VERSION }}-x86_64.exe ./SignOutput/${{ env.STRONGIGA_EXE }}.exe
+        # O StrongDesk-<número>.exe é o instalador, que se assina e envia para o portal (atualizacoes/publicar.ps1).
+        run: |
+          cp ./SignOutput/rustdesk-${{ env.VERSION }}-x86_64.exe ./SignOutput/${{ env.STRONGIGA_EXE }}.exe
 
       - name: Publish Release
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
@@ -666,6 +681,7 @@ jobs:
             ./SignOutput/rustdesk-*.msi
             ./SignOutput/rustdesk-*.exe
             ./SignOutput/${{ env.STRONGIGA_EXE }}.exe
+            ./SignOutput/${{ env.STRONGIGA_EXE }}-${{ env.STRONGIGA_BUILD }}.exe
 
   # The fallback for the flutter version, we use Sciter for 32bit Windows.
   build-for-windows-sciter:

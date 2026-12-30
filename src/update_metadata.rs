@@ -36,6 +36,13 @@ const TRUSTED_UPDATE_KEYS: &[TrustedUpdateKey] = &[TrustedUpdateKey {
     ],
 }];
 
+// StrongDesk: a chave privada está só no computador da StronGiga, protegida por palavra-passe.
+const STRONGIGA_UPDATE_KEYS: &[TrustedUpdateKey] = &[TrustedUpdateKey {
+    key_id: "strongiga-2026",
+    algorithm: SIGNATURE_ALGORITHM,
+    public_key: *include_bytes!("../res/strongiga-update.pub"),
+}];
+
 #[derive(Deserialize)]
 struct UpdateMetadata {
     schema_version: u32,
@@ -152,6 +159,12 @@ pub(crate) fn verify_update_metadata(
 ) -> ResultType<VerifiedUpdateArtifact> {
     let artifact_url_policy =
         ArtifactUrlPolicy::ExactPrefix(requirements.expected_artifact_url_prefix);
+    let channel = crate::strongiga_update::channel();
+    let (expected_package_id, trusted_keys) = if crate::is_custom_client() {
+        (channel.as_str(), STRONGIGA_UPDATE_KEYS)
+    } else {
+        (PUBLIC_UPDATE_PACKAGE_ID, TRUSTED_UPDATE_KEYS)
+    };
     let metadata_requirements = MetadataRequirements {
         expected_version: requirements.expected_version,
         expected_release_id: requirements.expected_release_id,
@@ -162,9 +175,9 @@ pub(crate) fn verify_update_metadata(
         signature_bytes,
         VerificationOptions {
             requirements: metadata_requirements,
-            expected_package_id: PUBLIC_UPDATE_PACKAGE_ID,
+            expected_package_id,
             artifact_url_policy,
-            trusted_keys: TRUSTED_UPDATE_KEYS,
+            trusted_keys,
         },
     )
 }

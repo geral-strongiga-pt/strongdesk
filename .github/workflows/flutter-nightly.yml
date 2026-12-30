@@ -19,5 +19,5 @@ jobs:
     secrets: inherit
     with:
       upload-artifact: true
-      upload-tag: "qs"
+      upload-tag: "ensaio"
       rapido: ${{ inputs.rapido }}

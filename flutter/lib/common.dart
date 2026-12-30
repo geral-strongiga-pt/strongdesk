@@ -2611,6 +2611,11 @@ connect(BuildContext context, String id,
     bool? isSharedPassword,
     String loginMethod = ''}) async {
   if (id == '') return;
+  // StrongDesk: desativado na consola, ou copiado de outro PC (src/strongiga_update.rs).
+  if (bind.mainGetLocalOption(key: 'strongiga-desativado') == 'Y') {
+    showToast('Esta instalação do StrongDesk não está ativa. Contacte a StronGiga.');
+    return;
+  }
   if (!isDesktop || desktopType == DesktopType.main) {
     try {
       if (Get.isRegistered<IDTextEditingController>()) {
@@ -4116,7 +4121,7 @@ void earlyAssert() {
 
 void checkUpdate() {
   if (!isWeb) {
-    if (!bind.isCustomClient()) {
+    if (!bind.isCustomClient() || isWindows) {
       platformFFI.registerEventHandler(
           kCheckSoftwareUpdateFinish, kCheckSoftwareUpdateFinish,
           (Map<String, dynamic> evt) async {
@@ -4127,6 +4132,12 @@ void checkUpdate() {
       Timer(const Duration(seconds: 1), () async {
         bind.mainGetSoftwareUpdateUrl();
       });
+      // StrongDesk: a janela pode ficar aberta dias seguidos.
+      if (bind.isCustomClient()) {
+        Timer.periodic(const Duration(hours: 6), (_) {
+          bind.mainGetSoftwareUpdateUrl();
+        });
+      }
     }
   }
 }

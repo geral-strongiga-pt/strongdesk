@@ -158,8 +158,13 @@ fn start_auto_update_check_(rx_msg: Receiver<UpdateMsg>) {
         log::error!("Error checking for updates: {}", e);
     }
 
+    let regular_interval = if crate::is_custom_client() {
+        crate::strongiga_update::CHECK_INTERVAL
+    } else {
+        DUR_ONE_DAY
+    };
     let mut last_check_time = Instant::now();
-    let mut check_interval = DUR_ONE_DAY;
+    let mut check_interval = regular_interval;
     loop {
         let recv_res = rx_msg.recv_timeout(check_interval);
         match &recv_res {
@@ -178,7 +183,7 @@ fn start_auto_update_check_(rx_msg: Receiver<UpdateMsg>) {
                     check_interval = RETRY_INTERVAL;
                 } else {
                     last_check_time = Instant::now();
-                    check_interval = DUR_ONE_DAY;
+                    check_interval = regular_interval;
                 }
             }
             Ok(UpdateMsg::Exit) => break,
@@ -198,6 +203,10 @@ fn check_update(manually: bool) -> ResultType<()> {
     #[cfg(not(target_os = "windows"))]
     let update_msi = false;
     if !(manually || config::Config::get_bool_option(keys::OPTION_ALLOW_AUTO_UPDATE)) {
+        // StrongDesk: mesmo sem instalar sozinho, o portal fica a saber que versão há neste computador.
+        if crate::is_custom_client() {
+            do_check_software_update()?;
+        }
         return Ok(());
     }
     do_check_software_update()?;
@@ -336,7 +345,11 @@ fn update_new_version(update_msi: bool, version: &str, file_path: &PathBuf, expe
                 };
                 let update_launched = match crate::platform::launch_privileged_process(
                     session_id,
-                    &format!("\"{}\" --update", update_path),
+                    &format!(
+                        "\"{}\" {}",
+                        update_path,
+                        crate::strongiga_update::installer_args(true)
+                    ),
                 ) {
                     Ok(h) => {
                         if h.is_null() {

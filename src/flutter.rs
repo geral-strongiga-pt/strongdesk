@@ -1318,6 +1318,10 @@ pub fn session_add(
     conn_token: Option<String>,
     login_method: &str,
 ) -> ResultType<FlutterSession> {
+    #[cfg(windows)]
+    if crate::strongiga_update::disabled() {
+        hbb_common::bail!("StrongDesk is disabled on this computer");
+    }
     let conn_type = if is_file_transfer {
         ConnType::FILE_TRANSFER
     } else if is_view_camera {
