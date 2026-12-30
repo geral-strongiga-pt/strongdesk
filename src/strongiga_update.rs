@@ -76,6 +76,28 @@ pub fn file_name_from_download_url(url: &str) -> Option<String> {
     plain.then(|| name.to_owned())
 }
 
+/// "Y" se a StronGiga desativou o programa neste PC, ou se foi copiado para cá sem instalador.
+/// Sem resposta do portal fica como estava: uma falha nossa não pode parar os técnicos.
+#[cfg(windows)]
+const DISABLED: &str = "strongiga-desativado";
+
+#[cfg(windows)]
+pub fn disabled() -> bool {
+    hbb_common::config::LocalConfig::get_option(DISABLED) == "Y"
+}
+
+/// Identifica este PC sem revelar nada dele. O mesmo cálculo está em res/instalador/StrongDesk.iss.
+#[cfg(windows)]
+fn machine() -> String {
+    use sha2::{Digest, Sha256};
+    let guid: String = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
+        .open_subkey("SOFTWARE\Microsoft\Cryptography")
+        .and_then(|k| k.get_value("MachineGuid"))
+        .unwrap_or_default();
+    let hash = Sha256::digest(format!("strongdesk:{}", guid.to_lowercase()).as_bytes());
+    hash.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// Pergunta ao portal se há versão nova para este computador. Devolve a página dela, ou vazio.
 #[cfg(windows)]
 pub fn latest() -> ResultType<String> {
@@ -96,6 +118,7 @@ pub fn latest() -> ResultType<String> {
         "id": id,
         "computador": crate::common::hostname(),
         "instalado": crate::platform::is_installed(),
+        "maquina": machine(),
     });
     let response = crate::hbbs_http::create_http_client_with_url_strict(&url)?
         .post(&url)
@@ -107,6 +130,12 @@ pub fn latest() -> ResultType<String> {
         bail!("StrongDesk update check failed: {}", response.status());
     }
     let answer: serde_json::Value = serde_json::from_slice(&response.bytes()?)?;
+    if let Some(active) = answer["ativo"].as_bool() {
+        let value = if active { "" } else { "Y" };
+        if hbb_common::config::LocalConfig::get_option(DISABLED) != value {
+            hbb_common::config::LocalConfig::set_option(DISABLED.to_owned(), value.to_owned());
+        }
+    }
     let Some(page) = answer["pagina"].as_str() else {
         return Ok(String::new());
     };

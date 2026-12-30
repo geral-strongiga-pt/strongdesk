@@ -87,6 +87,56 @@ Type: dirifempty; Name: "{app}"
 [Code]
 var
   Existia, ServicoExistia: Boolean;
+  Codigo: String;
+
+{ Identifica este PC sem revelar nada dele: o mesmo cálculo está em src/strongiga_update.rs. }
+function Maquina(): String;
+var
+  G: String;
+begin
+  if not RegQueryStringValue(HKLM64, 'SOFTWARE\Microsoft\Cryptography', 'MachineGuid', G) then G := '';
+  Result := GetSHA256OfString('strongdesk:' + AnsiString(Lowercase(G)));
+end;
+
+{ O link de instalação vai no nome do ficheiro: StrongDesk-Instalar-<24 caracteres>.exe }
+function LerCodigo(): String;
+var
+  N: String;
+  P: Integer;
+begin
+  N := Lowercase(ExtractFileName(ExpandConstant('{srcexe}')));
+  P := Pos('-instalar-', N);
+  if P > 0 then Result := Copy(N, P + 10, 24) else Result := '';
+  if Length(Result) <> 24 then Result := '';
+end;
+
+{ Devolve '' se o servidor aceitar, ou o motivo. }
+function Perguntar(Fase: String): String;
+var
+  H: Variant;
+  T: String;
+  P: Integer;
+begin
+  try
+    H := CreateOleObject('WinHttp.WinHttpRequest.5.1');
+    H.SetTimeouts(10000, 10000, 10000, 20000);
+    H.Open('POST', 'https://atualiza.sgweb.pt/strongdesk/instalar', False);
+    H.SetRequestHeader('Content-Type', 'application/json');
+    H.Send('{"codigo":"' + Codigo + '","maquina":"' + Maquina() + '","computador":"' + GetComputerNameString() + '","fase":"' + Fase + '"}');
+    if H.Status = 200 then Exit;
+    T := H.ResponseText;
+    P := Pos('"erro": "', T);
+    if (H.Status = 410) and (P > 0) then
+    begin
+      T := Copy(T, P + 9, Length(T));
+      Result := Copy(T, 1, Pos('"', T) - 1);
+    end
+    else
+      Result := 'O servidor da StronGiga não respondeu. Tente daqui a pouco.';
+  except
+    Result := 'Não foi possível falar com o servidor da StronGiga. Verifique a ligação à internet.';
+  end;
+end;
 
 function Sc(Args: String): Integer;
 begin
@@ -102,9 +152,23 @@ begin
 end;
 
 function InitializeSetup(): Boolean;
+var
+  Erro: String;
 begin
   Existia := FileExists(PastaAtual('') + '\{#App}.exe') and RegKeyExists(HKLM, '{#Chave}');
   Result := True;
+  { A QS não precisa de link, e atualizar um StrongDesk já instalado também não. }
+  if Existia or ('{#App}' <> 'StrongDesk') then Exit;
+  Codigo := LerCodigo();
+  if Codigo = '' then
+    Erro := 'Este instalador precisa de um link da StronGiga. Se mudou o nome ao ficheiro, volte a descarregá-lo.'
+  else
+    Erro := Perguntar('abrir');
+  if Erro <> '' then
+  begin
+    MsgBox(Erro, mbError, MB_OK);
+    Result := False;
+  end;
 end;
 
 function Nova(): Boolean;
@@ -153,6 +217,13 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep <> ssPostInstall then Exit;
+  { Só aqui o link fica gasto: uma instalação que falhe a meio pode repetir-se. }
+  if Codigo <> '' then
+    if Perguntar('feito') <> '' then
+    begin
+      Sleep(3000);
+      Log('Ativação: ' + Perguntar('feito'));
+    end;
   if not ServicoExistia and not Existia then
   begin
     Sc('create {#App} binPath= "\"' + ExpandConstant('{app}\{#App}.exe') + '\" --service" start= auto DisplayName= "{#App} Service"');

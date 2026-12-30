@@ -1068,8 +1068,18 @@ pub fn is_modifier(evt: &KeyEvent) -> bool {
 
 pub fn check_software_update() {
     if is_custom_client() {
+        // StrongDesk: enquanto a janela estiver aberta volta a perguntar, para o "Desativar" da
+        // consola fazer efeito em poucos minutos.
         #[cfg(windows)]
-        std::thread::spawn(move || allow_err!(do_check_software_update()));
+        {
+            static STARTED: std::sync::Once = std::sync::Once::new();
+            STARTED.call_once(|| {
+                std::thread::spawn(move || loop {
+                    allow_err!(do_check_software_update());
+                    std::thread::sleep(std::time::Duration::from_secs(5 * 60));
+                });
+            });
+        }
         return;
     }
     let opt = LocalConfig::get_option(keys::OPTION_ENABLE_CHECK_UPDATE);
