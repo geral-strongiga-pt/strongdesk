@@ -21,6 +21,19 @@ pub fn channel() -> String {
     crate::get_app_name().to_lowercase()
 }
 
+/// O ficheiro de uma versão é um instalador Inno Setup (res/instalador/StrongDesk.iss).
+/// Pelo botão mostra o progresso e abre a janela no fim; a automática não mostra nada.
+#[cfg(windows)]
+pub fn installer_args(automatic: bool) -> &'static str {
+    if !crate::is_custom_client() {
+        "--update"
+    } else if automatic {
+        "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SEMJANELA=1"
+    } else {
+        "/SILENT /SUPPRESSMSGBOXES /NORESTART"
+    }
+}
+
 /// Página de uma versão. É o endereço que a janela recebe.
 fn page_prefix() -> String {
     format!("{PORTAL}/{}/", channel())

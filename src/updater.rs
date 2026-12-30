@@ -345,7 +345,11 @@ fn update_new_version(update_msi: bool, version: &str, file_path: &PathBuf, expe
                 };
                 let update_launched = match crate::platform::launch_privileged_process(
                     session_id,
-                    &format!("\"{}\" --update", update_path),
+                    &format!(
+                        "\"{}\" {}",
+                        update_path,
+                        crate::strongiga_update::installer_args(true)
+                    ),
                 ) {
                     Ok(h) => {
                         if h.is_null() {
