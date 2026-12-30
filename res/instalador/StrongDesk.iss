@@ -52,6 +52,8 @@ Root: HKLM; Subkey: "{#Chave}"; ValueType: string; ValueName: "DisplayName"; Val
 Root: HKLM; Subkey: "{#Chave}"; ValueType: string; ValueName: "DisplayIcon"; ValueData: "{app}\{#App}.exe"
 Root: HKLM; Subkey: "{#Chave}"; ValueType: string; ValueName: "DisplayVersion"; ValueData: "{#Versao}"
 Root: HKLM; Subkey: "{#Chave}"; ValueType: string; ValueName: "Version"; ValueData: "{#Versao}"
+; Mais antiga do que a do programa = a janela diz que a instalação está desatualizada e volta a pedir para atualizar.
+Root: HKLM; Subkey: "{#Chave}"; ValueType: string; ValueName: "BuildDate"; ValueData: "{#GetDateTimeString('yyyy-mm-dd hh:nn', '-', ':')}"
 Root: HKLM; Subkey: "{#Chave}"; ValueType: string; ValueName: "InstallLocation"; ValueData: "{app}"
 Root: HKLM; Subkey: "{#Chave}"; ValueType: string; ValueName: "Publisher"; ValueData: "StronGiga"
 Root: HKLM; Subkey: "{#Chave}"; ValueType: string; ValueName: "UninstallString"; ValueData: """{uninstallexe}"""
