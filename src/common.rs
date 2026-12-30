@@ -1068,6 +1068,8 @@ pub fn is_modifier(evt: &KeyEvent) -> bool {
 
 pub fn check_software_update() {
     if is_custom_client() {
+        #[cfg(windows)]
+        std::thread::spawn(move || allow_err!(do_check_software_update()));
         return;
     }
     let opt = LocalConfig::get_option(keys::OPTION_ENABLE_CHECK_UPDATE);
@@ -1077,6 +1079,9 @@ pub fn check_software_update() {
 }
 
 pub(crate) fn release_id_from_update_url(update_url: &str) -> ResultType<String> {
+    if is_custom_client() {
+        return crate::strongiga_update::build_from_page_url(update_url);
+    }
     let url = url::Url::parse(update_url)?;
     if url.scheme() != "https" || url.host_str() != Some("github.com") {
         bail!(
@@ -1137,6 +1142,9 @@ pub(crate) fn url_has_explicit_port(raw_url: &str) -> bool {
 }
 
 pub(crate) fn display_version_from_release_id(release_id: &str) -> ResultType<String> {
+    if is_custom_client() {
+        return crate::strongiga_update::check_build_number(release_id);
+    }
     let display_version = release_id.strip_prefix('v').unwrap_or(release_id);
     let segments = display_version.split('.').collect::<Vec<_>>();
     if segments.len() != 3
@@ -1182,10 +1190,43 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
     Ok(())
 }
 
+pub fn do_check_software_update() -> hbb_common::ResultType<()> {
+    if is_custom_client() {
+        #[cfg(windows)]
+        return do_check_strongdesk_update();
+        #[cfg(not(windows))]
+        return Ok(());
+    }
+    do_check_rustdesk_update()
+}
+
+// StrongDesk: pergunta ao portal da StronGiga.
+#[cfg(windows)]
+fn do_check_strongdesk_update() -> hbb_common::ResultType<()> {
+    let page = match crate::strongiga_update::latest() {
+        Ok(page) => page,
+        Err(err) => {
+            clear_software_update_url();
+            return Err(err);
+        }
+    };
+    #[cfg(feature = "flutter")]
+    if !page.is_empty() {
+        let mut m = HashMap::new();
+        m.insert("name", "check_software_update_finish");
+        m.insert("url", page.as_str());
+        if let Ok(data) = serde_json::to_string(&m) {
+            let _ = crate::flutter::push_global_event(crate::flutter::APP_TYPE_MAIN, data);
+        }
+    }
+    *SOFTWARE_UPDATE_URL.lock().unwrap() = page;
+    Ok(())
+}
+
 // No need to check `danger_accept_invalid_cert` for now.
 // Because the url is always `https://api.rustdesk.com/version/latest`.
 #[tokio::main(flavor = "current_thread")]
-pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
+async fn do_check_rustdesk_update() -> hbb_common::ResultType<()> {
     let (request, url) =
         hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
     let proxy_conf = Config::get_socks();

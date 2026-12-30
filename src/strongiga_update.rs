@@ -1,0 +1,129 @@
+//! StrongDesk: as versões novas vêm do portal da StronGiga, e não do GitHub do RustDesk.
+//! O portal só diz qual é a versão mais recente para este computador. O que se instala tem de vir
+//! assinado com a chave da StronGiga (ver `update_metadata`), que não está no portal nem no GitHub.
+
+use hbb_common::{bail, ResultType};
+
+const PORTAL: &str = "https://strongbackup.sgweb.pt";
+
+/// Intervalo entre perguntas ao portal.
+pub const CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60 * 60 * 6);
+
+/// Número da compilação no GitHub (o "#26"). 0 = compilada fora de lá: não procura versões.
+pub fn build() -> u32 {
+    option_env!("STRONGIGA_BUILD")
+        .and_then(|b| b.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+/// "strongdesk" ou "strongdesk-qs". Uma versão assinada para um não serve no outro.
+pub fn channel() -> String {
+    crate::get_app_name().to_lowercase()
+}
+
+/// Página de uma versão. É o endereço que a janela recebe.
+fn page_prefix() -> String {
+    format!("{PORTAL}/strongdesk/{}/", channel())
+}
+
+/// Pasta dos ficheiros de uma versão.
+pub fn files_prefix(build: &str) -> String {
+    format!("{PORTAL}/api/strongdesk/{}/{build}/", channel())
+}
+
+pub fn check_build_number(build: &str) -> ResultType<String> {
+    if build.is_empty()
+        || build.len() > 9
+        || build.starts_with('0')
+        || !build.bytes().all(|b| b.is_ascii_digit())
+    {
+        bail!("Invalid StrongDesk build number: {}", build);
+    }
+    Ok(build.to_owned())
+}
+
+/// O número da versão, a partir do endereço da página.
+pub fn build_from_page_url(url: &str) -> ResultType<String> {
+    match url.strip_prefix(page_prefix().as_str()) {
+        Some(build) => check_build_number(build),
+        None => bail!("Not a StrongDesk release page: {}", url),
+    }
+}
+
+/// O nome do ficheiro a descarregar, se o endereço for mesmo de uma versão nossa.
+pub fn file_name_from_download_url(url: &str) -> Option<String> {
+    let rest = url.strip_prefix(format!("{PORTAL}/api/strongdesk/{}/", channel()).as_str())?;
+    let (build, name) = rest.split_once('/')?;
+    check_build_number(build).ok()?;
+    let plain = name.ends_with(".exe")
+        && !name.starts_with('.')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    plain.then(|| name.to_owned())
+}
+
+/// Pergunta ao portal se há versão nova para este computador. Devolve a página dela, ou vazio.
+#[cfg(windows)]
+pub fn latest() -> ResultType<String> {
+    use hbb_common::config::Config;
+
+    if build() == 0 {
+        return Ok(String::new());
+    }
+    let id = if crate::is_server() {
+        Config::get_id()
+    } else {
+        crate::ipc::get_id()
+    };
+    let url = format!("{PORTAL}/api/strongdesk/versao");
+    let body = serde_json::json!({
+        "canal": channel(),
+        "versao": build(),
+        "id": id,
+        "computador": crate::common::hostname(),
+        "instalado": crate::platform::is_installed(),
+    });
+    let response = crate::hbbs_http::create_http_client_with_url_strict(&url)?
+        .post(&url)
+        .header("Accept", "application/json")
+        .timeout(std::time::Duration::from_secs(20))
+        .json(&body)
+        .send()?;
+    if !response.status().is_success() {
+        bail!("StrongDesk update check failed: {}", response.status());
+    }
+    let answer: serde_json::Value = serde_json::from_slice(&response.bytes()?)?;
+    let Some(page) = answer["pagina"].as_str() else {
+        return Ok(String::new());
+    };
+    // Nunca se volta a uma versão anterior.
+    if build_from_page_url(page)?.parse::<u32>()? <= build() {
+        return Ok(String::new());
+    }
+    Ok(page.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_our_addresses() {
+        *hbb_common::config::APP_NAME.write().unwrap() = "StrongDesk".to_owned();
+        let page = "https://strongbackup.sgweb.pt/strongdesk/strongdesk/";
+        let file = "https://strongbackup.sgweb.pt/api/strongdesk/strongdesk/";
+        assert_eq!(build_from_page_url(&format!("{page}27")).unwrap(), "27");
+        for bad in ["", "0", "027", "27/", "27?x", "../27", "1234567890", "a"] {
+            assert!(build_from_page_url(&format!("{page}{bad}")).is_err());
+        }
+        assert!(build_from_page_url("https://strongbackup.sgweb.pt/strongdesk/strongdesk-qs/27").is_err());
+        assert_eq!(
+            file_name_from_download_url(&format!("{file}27/StrongDesk-27.exe")).as_deref(),
+            Some("StrongDesk-27.exe")
+        );
+        for bad in ["27/..exe/x.exe", "27/a\\b.exe", "27/a.bat", "x/a.exe", "27/.exe", "27/c:a.exe"] {
+            assert!(file_name_from_download_url(&format!("{file}{bad}")).is_none());
+        }
+    }
+}

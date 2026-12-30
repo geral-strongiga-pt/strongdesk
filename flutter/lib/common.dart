@@ -4116,7 +4116,7 @@ void earlyAssert() {
 
 void checkUpdate() {
   if (!isWeb) {
-    if (!bind.isCustomClient()) {
+    if (!bind.isCustomClient() || isWindows) {
       platformFFI.registerEventHandler(
           kCheckSoftwareUpdateFinish, kCheckSoftwareUpdateFinish,
           (Map<String, dynamic> evt) async {
@@ -4127,6 +4127,12 @@ void checkUpdate() {
       Timer(const Duration(seconds: 1), () async {
         bind.mainGetSoftwareUpdateUrl();
       });
+      // StrongDesk: a janela pode ficar aberta dias seguidos.
+      if (bind.isCustomClient()) {
+        Timer.periodic(const Duration(hours: 6), (_) {
+          bind.mainGetSoftwareUpdateUrl();
+        });
+      }
     }
   }
 }
