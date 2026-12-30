@@ -91,7 +91,7 @@ pub fn disabled() -> bool {
 fn machine() -> String {
     use sha2::{Digest, Sha256};
     let guid: String = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
-        .open_subkey("SOFTWARE\Microsoft\Cryptography")
+        .open_subkey("SOFTWARE\\Microsoft\\Cryptography")
         .and_then(|k| k.get_value("MachineGuid"))
         .unwrap_or_default();
     let hash = Sha256::digest(format!("strongdesk:{}", guid.to_lowercase()).as_bytes());
