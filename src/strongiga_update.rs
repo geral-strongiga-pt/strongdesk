@@ -4,7 +4,7 @@
 
 use hbb_common::{bail, ResultType};
 
-const PORTAL: &str = "https://strongbackup.sgweb.pt";
+const PORTAL: &str = "https://atualiza.sgweb.pt/strongdesk";
 
 /// Intervalo entre perguntas ao portal.
 pub const CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60 * 60 * 6);
@@ -23,12 +23,12 @@ pub fn channel() -> String {
 
 /// Página de uma versão. É o endereço que a janela recebe.
 fn page_prefix() -> String {
-    format!("{PORTAL}/strongdesk/{}/", channel())
+    format!("{PORTAL}/{}/", channel())
 }
 
 /// Pasta dos ficheiros de uma versão.
 pub fn files_prefix(build: &str) -> String {
-    format!("{PORTAL}/api/strongdesk/{}/{build}/", channel())
+    format!("{PORTAL}/{}/{build}/", channel())
 }
 
 pub fn check_build_number(build: &str) -> ResultType<String> {
@@ -52,7 +52,7 @@ pub fn build_from_page_url(url: &str) -> ResultType<String> {
 
 /// O nome do ficheiro a descarregar, se o endereço for mesmo de uma versão nossa.
 pub fn file_name_from_download_url(url: &str) -> Option<String> {
-    let rest = url.strip_prefix(format!("{PORTAL}/api/strongdesk/{}/", channel()).as_str())?;
+    let rest = url.strip_prefix(format!("{PORTAL}/{}/", channel()).as_str())?;
     let (build, name) = rest.split_once('/')?;
     check_build_number(build).ok()?;
     let plain = name.ends_with(".exe")
@@ -76,7 +76,7 @@ pub fn latest() -> ResultType<String> {
     } else {
         crate::ipc::get_id()
     };
-    let url = format!("{PORTAL}/api/strongdesk/versao");
+    let url = format!("{PORTAL}/versao");
     let body = serde_json::json!({
         "canal": channel(),
         "versao": build(),
@@ -111,13 +111,13 @@ mod tests {
     #[test]
     fn only_our_addresses() {
         *hbb_common::config::APP_NAME.write().unwrap() = "StrongDesk".to_owned();
-        let page = "https://strongbackup.sgweb.pt/strongdesk/strongdesk/";
-        let file = "https://strongbackup.sgweb.pt/api/strongdesk/strongdesk/";
+        let page = "https://atualiza.sgweb.pt/strongdesk/strongdesk/";
+        let file = "https://atualiza.sgweb.pt/strongdesk/strongdesk/";
         assert_eq!(build_from_page_url(&format!("{page}27")).unwrap(), "27");
         for bad in ["", "0", "027", "27/", "27?x", "../27", "1234567890", "a"] {
             assert!(build_from_page_url(&format!("{page}{bad}")).is_err());
         }
-        assert!(build_from_page_url("https://strongbackup.sgweb.pt/strongdesk/strongdesk-qs/27").is_err());
+        assert!(build_from_page_url("https://atualiza.sgweb.pt/strongdesk/strongdesk-qs/27").is_err());
         assert_eq!(
             file_name_from_download_url(&format!("{file}27/StrongDesk-27.exe")).as_deref(),
             Some("StrongDesk-27.exe")
