@@ -615,6 +615,11 @@ pub fn is_installed_lower_version() -> bool {
     return false;
     #[cfg(windows)]
     {
+        // StrongDesk: o programa instalado não pode ser mais novo do que ele próprio. O aviso levava a
+        // reinstalar a pasta a partir de si mesma, o que a apagava; as versões novas vêm do portal.
+        if crate::platform::is_cur_exe_the_installed() {
+            return false;
+        }
         let b = crate::platform::windows::get_reg("BuildDate");
         return crate::BUILD_DATE.cmp(&b).is_gt();
     }
