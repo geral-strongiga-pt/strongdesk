@@ -1665,6 +1665,10 @@ fn get_after_install(
 }
 
 pub fn install_me(options: &str, path: String, silent: bool, debug: bool) -> ResultType<()> {
+    // StrongDesk: a pasta de destino é apagada antes de copiar. Se fosse a de origem, perdia-se o programa.
+    if is_cur_exe_the_installed() {
+        bail!("Cannot install over itself");
+    }
     // StrongDesk: a configuração do utilizador pode ter guardado "serviço parado" de há muito tempo. Se o
     // serviço está a correr, instalar por cima não o pode retirar: o computador ficava sem acesso remoto.
     if is_self_service_running() && Config::get_option("stop-service") == "Y" {
