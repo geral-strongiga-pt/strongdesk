@@ -1080,6 +1080,13 @@ pub fn check_software_update() {
                 });
             });
         }
+        // No Android o processo sobrevive à janela: pergunta já, para o botão, e acorda a atualização
+        // automática (a da QS).
+        #[cfg(target_os = "android")]
+        std::thread::spawn(|| {
+            allow_err!(do_check_software_update());
+            allow_err!(crate::updater::manually_check_update());
+        });
         return;
     }
     let opt = LocalConfig::get_option(keys::OPTION_ENABLE_CHECK_UPDATE);
@@ -1202,16 +1209,16 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
 
 pub fn do_check_software_update() -> hbb_common::ResultType<()> {
     if is_custom_client() {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "android"))]
         return do_check_strongdesk_update();
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "android")))]
         return Ok(());
     }
     do_check_rustdesk_update()
 }
 
 // StrongDesk: pergunta ao portal da StronGiga.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "android"))]
 fn do_check_strongdesk_update() -> hbb_common::ResultType<()> {
     let page = match crate::strongiga_update::latest() {
         Ok(page) => page,

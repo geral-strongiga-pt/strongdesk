@@ -25,6 +25,9 @@ use std::{
 #[cfg(target_os = "windows")]
 use std::path::PathBuf;
 
+#[cfg(target_os = "android")]
+use std::time::SystemTime;
+
 #[cfg(target_os = "macos")]
 use std::os::{
     fd::AsRawFd,
@@ -79,6 +82,10 @@ lazy_static::lazy_static! {
     static ref TX_MSG : Mutex<Sender<UpdateMsg>> = Mutex::new(start_auto_update_check());
 }
 
+/// StrongDesk: a última versão que o Android propôs instalar sozinho, e quando.
+#[cfg(target_os = "android")]
+static LAST_OFFER: Mutex<Option<(String, SystemTime)>> = Mutex::new(None);
+
 static CONTROLLING_SESSION_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 /// Initial wait after startup before the first update check (30 seconds).
@@ -123,7 +130,15 @@ pub fn has_no_active_conns() -> bool {
     conns.is_empty() && has_no_controlling_conns()
 }
 
-#[cfg(any(not(target_os = "windows"), feature = "flutter"))]
+#[cfg(target_os = "android")]
+fn has_no_controlling_conns() -> bool {
+    crate::flutter::sessions::get_sessions().is_empty()
+}
+
+#[cfg(all(
+    not(target_os = "android"),
+    any(not(target_os = "windows"), feature = "flutter")
+))]
 fn has_no_controlling_conns() -> bool {
     CONTROLLING_SESSION_COUNT.load(Ordering::SeqCst) == 0
 }
@@ -153,6 +168,8 @@ fn start_auto_update_check() -> Sender<UpdateMsg> {
 }
 
 fn start_auto_update_check_(rx_msg: Receiver<UpdateMsg>) {
+    #[cfg(target_os = "android")]
+    remove_old_downloads();
     std::thread::sleep(INITIAL_CHECK_DELAY);
     if let Err(e) = check_update(false) {
         log::error!("Error checking for updates: {}", e);
@@ -178,7 +195,10 @@ fn start_auto_update_check_(rx_msg: Receiver<UpdateMsg>) {
                     check_interval = RETRY_INTERVAL;
                     continue;
                 }
-                if let Err(e) = check_update(matches!(recv_res, Ok(UpdateMsg::CheckUpdate))) {
+                // StrongDesk: no Android a mensagem só diz que a app foi aberta.
+                let manually = !cfg!(target_os = "android")
+                    && matches!(recv_res, Ok(UpdateMsg::CheckUpdate));
+                if let Err(e) = check_update(manually) {
                     log::error!("Error checking for updates: {}", e);
                     check_interval = RETRY_INTERVAL;
                 } else {
@@ -227,6 +247,10 @@ fn check_update(manually: bool) -> ResultType<()> {
         };
         let artifact = verified_update_artifact_from_release_page_url(&update_url, &query)?;
         let download_url = artifact.url.as_str();
+        #[cfg(target_os = "android")]
+        if recently_offered(&artifact.version) {
+            return Ok(());
+        }
         #[cfg(target_os = "windows")]
         let version = artifact.version.as_str();
         #[cfg(target_os = "windows")]
@@ -234,6 +258,8 @@ fn check_update(manually: bool) -> ResultType<()> {
         let Some(file_path) = get_update_download_file_from_url(download_url) else {
             bail!("Failed to get the file path from the URL: {}", download_url);
         };
+        #[cfg(target_os = "android")]
+        std::fs::create_dir_all(artifact::update_download_dir())?;
         ensure_verified_update_artifact(download_url, &file_path, artifact.size, &artifact.sha256)?;
         // We have checked if the `conns` is empty before, but we need to check again.
         // No need to care about the downloaded file here, because it's rare case that the `conns` are empty
@@ -241,6 +267,11 @@ fn check_update(manually: bool) -> ResultType<()> {
         if has_no_active_conns() {
             #[cfg(target_os = "windows")]
             update_new_version(update_msi, version, &file_path, &artifact.sha256);
+            #[cfg(target_os = "android")]
+            {
+                install_apk(&file_path, &artifact.sha256)?;
+                *LAST_OFFER.lock().unwrap() = Some((artifact.version, SystemTime::now()));
+            }
             #[cfg(target_os = "macos")]
             {
                 let Some(file_path) = file_path.to_str() else {
@@ -255,6 +286,44 @@ fn check_update(manually: bool) -> ResultType<()> {
         }
     }
     Ok(())
+}
+
+/// StrongDesk: entrega o APK ao instalador do Android, que pede a confirmação ao utilizador. O SHA-256 da
+/// ficha assinada é conferido outra vez nos bytes entregues (AppUpdate.kt).
+#[cfg(target_os = "android")]
+pub fn install_apk(file_path: &Path, expected_sha256: &str) -> ResultType<()> {
+    let request = serde_json::json!({
+        "path": file_path.to_string_lossy(),
+        "sha256": expected_sha256,
+    });
+    let error = scrap::android::call_install_update(&request.to_string())?;
+    if !error.is_empty() {
+        bail!("{}", error);
+    }
+    Ok(())
+}
+
+/// Quem recusou uma versão só volta a ser incomodado no dia seguinte, ou quando a app recomeçar.
+#[cfg(target_os = "android")]
+fn recently_offered(version: &str) -> bool {
+    LAST_OFFER
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|(offered, when)| {
+            offered == version && when.elapsed().map_or(false, |age| age < DUR_ONE_DAY)
+        })
+}
+
+/// Os APK de atualizações anteriores: depois de instalados não servem para nada.
+#[cfg(target_os = "android")]
+fn remove_old_downloads() {
+    let dir = artifact::update_download_dir();
+    match std::fs::remove_dir_all(&dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => log::warn!("Failed to remove {}: {}", dir.display(), e),
+    }
 }
 
 #[cfg(target_os = "windows")]

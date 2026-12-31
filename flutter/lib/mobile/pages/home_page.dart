@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
 import 'package:flutter_hbb/mobile/pages/server_page.dart';
 import 'package:flutter_hbb/mobile/pages/settings_page.dart';
 import 'package:flutter_hbb/web/settings_page.dart';
@@ -79,7 +80,7 @@ class HomePageState extends State<HomePage> {
             title: appTitle(),
             actions: _pages.elementAt(_selectedIndex).appBarActions,
           ),
-          bottomNavigationBar: BottomNavigationBar(
+          bottomNavigationBar: withUpdateBar(BottomNavigationBar(
             key: navigationBarKey,
             items: _pages
                 .map((page) =>
@@ -101,9 +102,36 @@ class HomePageState extends State<HomePage> {
                 }
               }
             }),
-          ),
+          )),
           body: _pages.elementAt(_selectedIndex),
         ));
+  }
+
+  // StrongDesk: o portal diz se há uma versão nova (src/strongiga_update.rs).
+  Widget withUpdateBar(Widget navigationBar) {
+    if (!isAndroid || !bind.isCustomClient()) return navigationBar;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Obx(() {
+          final updateUrl = stateGlobal.updateUrl.value;
+          if (updateUrl.isEmpty) return const SizedBox.shrink();
+          return Material(
+            color: MyTheme.accent,
+            child: ListTile(
+              textColor: Colors.white,
+              title: Text(
+                  "${translate("new-version-of-{${bind.mainGetAppNameSync()}}-tip")} (${bind.mainGetNewVersion()})."),
+              trailing: ElevatedButton(
+                onPressed: () => handleUpdate(updateUrl),
+                child: Text(translate('Update')),
+              ),
+            ),
+          );
+        }),
+        navigationBar,
+      ],
+    );
   }
 
   Widget appTitle() {

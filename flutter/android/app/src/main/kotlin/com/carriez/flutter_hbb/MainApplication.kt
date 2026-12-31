@@ -10,6 +10,9 @@ class MainApplication : Application() {
     @androidx.annotation.Keep
     fun rustDocumentStorage(request: String): String = documentStorage.request(request)
 
+    @androidx.annotation.Keep
+    fun rustInstallUpdate(request: String): String = AppUpdate.install(this, request)
+
     companion object {
         private const val TAG = "MainApplication"
     }
