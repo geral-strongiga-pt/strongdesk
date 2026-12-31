@@ -73,6 +73,9 @@ class _InstallPageBodyState extends State<_InstallPageBody>
   final RxBool btnEnabled = true.obs;
   final RxBool cancelEnabled = true.obs;
 
+  // StrongDesk QS: instala com o instalador comum, que escolhe a pasta e os atalhos do menu Iniciar.
+  final bool commonInstaller = bind.isIncomingOnly();
+
   // todo move to theme.
   final buttonStyle = OutlinedButton.styleFrom(
     textStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.normal),
@@ -183,15 +186,18 @@ class _InstallPageBodyState extends State<_InstallPageBody>
                           contentPadding: EdgeInsets.all(0.75 * em),
                         ),
                       ).workaroundFreezeLinuxMint().marginOnly(right: 10),
-                      Obx(
-                        () => OutlinedButton.icon(
-                          icon: Icon(Icons.folder_outlined, size: 16),
-                          onPressed:
-                              btnEnabled.value ? selectInstallPath : null,
-                          style: buttonStyle,
-                          label: Text(translate('Change Path')),
+                      if (commonInstaller)
+                        const SizedBox.shrink()
+                      else
+                        Obx(
+                          () => OutlinedButton.icon(
+                            icon: Icon(Icons.folder_outlined, size: 16),
+                            onPressed:
+                                btnEnabled.value ? selectInstallPath : null,
+                            style: buttonStyle,
+                            label: Text(translate('Change Path')),
+                          ),
                         ),
-                      ),
                     ],
                   ),
                   TableRow(
@@ -199,19 +205,25 @@ class _InstallPageBodyState extends State<_InstallPageBody>
                       const SizedBox.shrink(),
                       ValueListenableBuilder<TextEditingValue>(
                         valueListenable: controller,
-                        builder: (context, value, child) =>
-                            InstallDirectoryWarning(directoryPath: value.text),
+                        builder: (context, value, child) => commonInstaller
+                            ? const SizedBox.shrink()
+                            : InstallDirectoryWarning(
+                                directoryPath: value.text),
                       ).marginOnly(right: 10),
                       const SizedBox.shrink(),
                     ],
                   ),
                 ],
               ).marginSymmetric(vertical: 2 * em),
-              Option(startmenu, label: 'Create start menu shortcuts')
-                  .marginOnly(bottom: 7),
-              Option(desktopicon, label: 'Create desktop icon')
-                  .marginOnly(bottom: 7),
-              Option(printer, label: 'Install {$appName} Printer'),
+              if (!commonInstaller)
+                Option(startmenu, label: 'Create start menu shortcuts')
+                    .marginOnly(bottom: 7),
+              // Ao atualizar, o instalador comum não mexe nos atalhos.
+              if (!commonInstaller || !bind.mainIsInstalled())
+                Option(desktopicon, label: 'Create desktop icon')
+                    .marginOnly(bottom: 7),
+              if (!commonInstaller)
+                Option(printer, label: 'Install {$appName} Printer'),
               Container(
                   padding: EdgeInsets.all(12),
                   decoration: BoxDecoration(
@@ -313,7 +325,8 @@ class _InstallPageBodyState extends State<_InstallPageBody>
 
     btnEnabled.value = false;
     try {
-      final confirmed =
+      // O instalador comum não apaga a pasta de destino.
+      final confirmed = commonInstaller ||
           await confirmInstallDirectory(this.context, targetPath: installPath);
       if (!mounted || !confirmed) return;
       do_install();

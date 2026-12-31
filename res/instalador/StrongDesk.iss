@@ -2,6 +2,7 @@
 ; O serviço nunca é apagado ao atualizar: para, troca os ficheiros e volta a arrancar.
 ;   ISCC /DApp=StrongDesk /DVersao=1.5.5 /DNumero=32 /DOrigem=<pasta do programa> /DSaida=<pasta> StrongDesk.iss
 ; /VERYSILENT /SEMJANELA=1: atualização automática, sem abrir a janela no fim.
+; /CONFIG=<pasta>: instalação a partir da QS portátil; o serviço herda a configuração dela (palavra-passe permanente).
 
 [Setup]
 AppId={#App}
@@ -202,6 +203,41 @@ begin
   Sleep(500);
 end;
 
+{ a é mais recente do que b, ou b não existe. }
+function MaisRecente(A, B: String): Boolean;
+var
+  FA, FB: TFindRec;
+begin
+  Result := False;
+  if not FindFirst(A, FA) then Exit;
+  FindClose(FA);
+  Result := True;
+  if not FindFirst(B, FB) then Exit;
+  FindClose(FB);
+  if FA.LastWriteTime.dwHighDateTime <> FB.LastWriteTime.dwHighDateTime then
+    Result := FA.LastWriteTime.dwHighDateTime > FB.LastWriteTime.dwHighDateTime
+  else
+    Result := FA.LastWriteTime.dwLowDateTime > FB.LastWriteTime.dwLowDateTime;
+end;
+
+{ O serviço lê a configuração do perfil LocalService. Tem de lá estar antes de ele arrancar pela primeira vez. }
+procedure HerdarConfiguracao;
+var
+  Origem, Destino: String;
+  I: Integer;
+  Nomes: array[0..1] of String;
+begin
+  Origem := ExpandConstant('{param:CONFIG|}');
+  if Origem = '' then Exit;
+  Destino := ExpandConstant('{win}\ServiceProfiles\LocalService\AppData\Roaming\{#App}\config');
+  Nomes[0] := '{#App}.toml';
+  Nomes[1] := '{#App}2.toml';
+  for I := 0 to 1 do
+    if MaisRecente(Origem + '\' + Nomes[I], Destino + '\' + Nomes[I]) then
+      if not ForceDirectories(Destino) or not FileCopy(Origem + '\' + Nomes[I], Destino + '\' + Nomes[I], False) then
+        Log('Configuração não copiada: ' + Nomes[I]);
+end;
+
 procedure ArrancarServico;
 var
   I, R: Integer;
@@ -228,6 +264,7 @@ begin
     end;
   if not ServicoExistia and not Existia then
   begin
+    HerdarConfiguracao;
     Sc('create {#App} binPath= "\"' + ExpandConstant('{app}\{#App}.exe') + '\" --service" start= auto DisplayName= "{#App} Service"');
     ServicoExistia := True;
   end;

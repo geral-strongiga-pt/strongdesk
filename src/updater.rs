@@ -257,6 +257,40 @@ fn check_update(manually: bool) -> ResultType<()> {
     Ok(())
 }
 
+/// StrongDesk QS portátil: descarrega o instalador do portal, com a assinatura confirmada como nas
+/// atualizações. Devolve o ficheiro e o SHA-256 que vem na ficha assinada.
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+pub fn download_installer() -> ResultType<(PathBuf, String)> {
+    let query = current_update_artifact_query(false);
+    let mut last_error = None;
+    for page in crate::strongiga_update::installer_pages() {
+        match download_installer_from_page(&page, &query) {
+            Ok(installer) => return Ok(installer),
+            Err(err) => {
+                log::error!("Failed to get the installer from {}: {:#}", page, err);
+                last_error = Some(err);
+            }
+        }
+    }
+    match last_error {
+        Some(err) => Err(err),
+        None => bail!("No installer available for this build"),
+    }
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+fn download_installer_from_page(
+    page: &str,
+    query: &crate::update_metadata::UpdateArtifactQuery<'_>,
+) -> ResultType<(PathBuf, String)> {
+    let artifact = verified_update_artifact_from_release_page_url(page, query)?;
+    let Some(file_path) = get_update_download_file_from_url(&artifact.url) else {
+        bail!("Failed to get the file path from the URL: {}", artifact.url);
+    };
+    ensure_verified_update_artifact(&artifact.url, &file_path, artifact.size, &artifact.sha256)?;
+    Ok((file_path, artifact.sha256))
+}
+
 #[cfg(target_os = "windows")]
 fn verified_update_path(
     p: &str,

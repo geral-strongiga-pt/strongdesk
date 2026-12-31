@@ -77,8 +77,24 @@ fn launch_verified_update(
 
 fn launch_verified_exe(exe: &str, expected_sha256: &str) -> ResultType<()> {
     let update = ProtectedInstallFile::copy_verified(Path::new(exe), expected_sha256)?;
+    run_protected_exe(update, crate::strongiga_update::installer_args(false))
+}
+
+/// StrongDesk QS portátil: corre o instalador descarregado do portal. O instalador fecha este processo,
+/// por isso o ficheiro descarregado é apagado antes; o que corre é a cópia protegida.
+#[cfg(target_arch = "x86_64")]
+pub(super) fn install_verified_exe(
+    exe: &Path,
+    expected_sha256: &str,
+    args: &str,
+) -> ResultType<()> {
+    let update = ProtectedInstallFile::copy_verified(exe, expected_sha256);
+    crate::updater::remove_update_file(exe);
+    run_protected_exe(update?, args)
+}
+
+fn run_protected_exe(update: ProtectedInstallFile, args: &str) -> ResultType<()> {
     let source = path_for_cmd_environment(update.path())?;
-    let args = crate::strongiga_update::installer_args(false);
     let commands = format!(
         "set \"RUSTDESK_VERIFIED_EXE_SOURCE={source}\"\r\n\
          set \"RUSTDESK_VERIFIED_EXE=%RUSTDESK_OUTPUT_DIR%\\{VERIFIED_EXE_FILENAME}\"\r\n\

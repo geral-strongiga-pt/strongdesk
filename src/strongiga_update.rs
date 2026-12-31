@@ -146,6 +146,22 @@ pub fn latest() -> ResultType<String> {
     Ok(page.to_owned())
 }
 
+/// As páginas de onde a versão portátil pode ir buscar o instalador, por ordem de preferência: a versão
+/// mais recente para este computador e, na falta dela, a da própria compilação.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub fn installer_pages() -> Vec<String> {
+    let mut pages = Vec::new();
+    match latest() {
+        Ok(page) if !page.is_empty() => pages.push(page),
+        Ok(_) => {}
+        Err(err) => hbb_common::log::warn!("Failed to ask for the latest version: {}", err),
+    }
+    if build() > 0 {
+        pages.push(format!("{}{}", page_prefix(), build()));
+    }
+    pages
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

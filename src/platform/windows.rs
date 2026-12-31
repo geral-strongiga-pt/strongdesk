@@ -1679,6 +1679,12 @@ pub fn install_me(options: &str, path: String, silent: bool, debug: bool) -> Res
     if get_windows_installer_state(&installed_subkey)? == Some(true) {
         bail!("Cannot install the EXE package over an existing MSI installation");
     }
+    // StrongDesk QS: instala-se sempre com o instalador comum (res/instalador/StrongDesk.iss), para ficar
+    // igual às outras. A versão dos técnicos fica de fora: a dela só instala com um link.
+    #[cfg(target_arch = "x86_64")]
+    if crate::is_custom_client() && config::is_incoming_only() {
+        return install_with_installer(options, silent);
+    }
     let uninstall_str = get_uninstall(false, false)?;
     let mut path = path.trim_end_matches('\\').to_owned();
     let (subkey, _path, start_menu, exe) = get_default_install_info();
@@ -1870,6 +1876,30 @@ copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
     )?;
     run_after_run_cmds(silent);
     Ok(())
+}
+
+// StrongDesk QS: a pasta e os atalhos do menu Iniciar são os do instalador.
+#[cfg(target_arch = "x86_64")]
+fn install_with_installer(options: &str, silent: bool) -> ResultType<()> {
+    use hbb_common::anyhow::Context;
+
+    let (installer, sha256) = crate::updater::download_installer().context(
+        "Não foi possível obter o instalador da StronGiga. Verifique a ligação à internet e tente de novo",
+    )?;
+    // A configuração passa para o serviço: "serviço parado" não pode ir com ela.
+    if Config::get_option("stop-service") == "Y" {
+        Config::set_option("stop-service".into(), "".into());
+    }
+    let mut args = crate::strongiga_update::installer_args(silent).to_owned();
+    if !options.contains("desktopicon") {
+        args.push_str(" /MERGETASKS=\"!atalho\"");
+    }
+    // Para o serviço ficar com a palavra-passe permanente definida na versão portátil.
+    if let Some(dir) = Config::file().parent() {
+        let dir = installer_shell::path_for_cmd_environment(dir)?;
+        args.push_str(&format!(" /CONFIG=\"{dir}\""));
+    }
+    verified_update::install_verified_exe(&installer, &sha256, &args)
 }
 
 pub fn run_after_install() -> ResultType<()> {
