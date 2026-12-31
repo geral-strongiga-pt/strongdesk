@@ -3,6 +3,8 @@ use crate::{
     hbbs_http::create_http_client_with_url_strict,
     update_metadata::{UpdateArtifactQuery, UpdateMetadataRequirements, VerifiedUpdateArtifact},
 };
+#[cfg(target_os = "android")]
+use hbb_common::config::APP_DIR;
 use hbb_common::{bail, ResultType};
 use std::{
     io::Read,
@@ -65,7 +67,11 @@ pub(crate) fn current_update_format(update_msi: bool) -> &'static str {
     {
         "dmg"
     }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(target_os = "android")]
+    {
+        "apk"
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "android")))]
     {
         "unknown"
     }
@@ -157,10 +163,21 @@ fn read_limited_response_bytes<R: Read>(
     Ok(bytes)
 }
 
+#[cfg(not(target_os = "android"))]
+pub(super) fn update_download_dir() -> PathBuf {
+    std::env::temp_dir()
+}
+
+/// StrongDesk: a pasta privada da app, onde mais nenhuma app escreve. O Android não tem uma temporária.
+#[cfg(target_os = "android")]
+pub(super) fn update_download_dir() -> PathBuf {
+    Path::new(APP_DIR.read().unwrap().as_str()).join("atualizacao")
+}
+
 pub fn get_update_download_file_from_url(url: &str) -> Option<PathBuf> {
     if crate::is_custom_client() {
         return crate::strongiga_update::file_name_from_download_url(url)
-            .map(|name| std::env::temp_dir().join(name));
+            .map(|name| update_download_dir().join(name));
     }
     let parsed = url::Url::parse(url).ok()?;
     // Check the raw prefix before Url normalizes default ports.

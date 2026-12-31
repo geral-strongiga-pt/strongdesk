@@ -504,6 +504,15 @@ pub extern "system" fn Java_ffi_FFI_onAppStart(mut env: JNIEnv, _class: JClass, 
 }
 
 fn call_document_storage(request: &str) -> hbb_common::ResultType<String> {
+    call_application("rustDocumentStorage", request)
+}
+
+/// StrongDesk: pede a instalação de um APK já verificado. Devolve o erro, ou vazio.
+pub fn call_install_update(request: &str) -> hbb_common::ResultType<String> {
+    call_application("rustInstallUpdate", request)
+}
+
+fn call_application(method: &str, request: &str) -> hbb_common::ResultType<String> {
     use hbb_common::anyhow::anyhow;
 
     const LOCAL_REFS: i32 = 4;
@@ -520,7 +529,7 @@ fn call_document_storage(request: &str) -> hbb_common::ResultType<String> {
         let value = env
             .call_method(
                 &context,
-                "rustDocumentStorage",
+                method,
                 "(Ljava/lang/String;)Ljava/lang/String;",
                 &[JValue::Object(&JObject::from(request))],
             )?

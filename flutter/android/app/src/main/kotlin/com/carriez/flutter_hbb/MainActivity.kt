@@ -51,6 +51,9 @@ class MainActivity : FlutterActivity() {
         private var _rdClipboardManager: RdClipboardManager? = null
         val rdClipboardManager: RdClipboardManager?
             get() = _rdClipboardManager;
+        // StrongDesk: só com a janela à vista se abre o pedido de instalação (AppUpdate.kt).
+        var isVisible = false
+            private set
     }
 
     private val channelTag = "mChannel"
@@ -1024,6 +1027,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onStop() {
         super.onStop()
+        isVisible = false
         val disableFloatingWindow = FFI.getLocalOption("disable-floating-window") == "Y"
         if (!disableFloatingWindow && MainService.isReady) {
             startService(Intent(this, FloatingWindowService::class.java))
@@ -1032,6 +1036,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onStart() {
         super.onStart()
+        isVisible = true
         stopService(Intent(this, FloatingWindowService::class.java))
     }
 }

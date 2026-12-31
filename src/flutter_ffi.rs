@@ -2815,14 +2815,18 @@ pub fn main_get_common(key: String) -> String {
                 }
             }
         } else if let Some(release_page_url) = key.strip_prefix("verified-download-url-") {
-            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            #[cfg(any(target_os = "windows", target_os = "macos", target_os = "android"))]
             {
                 return match verified_update_artifact_for_release_page_url(release_page_url) {
                     Ok(artifact) => artifact.url,
                     Err(e) => format!("error:{}", e),
                 };
             }
-            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+            #[cfg(not(any(
+                target_os = "windows",
+                target_os = "macos",
+                target_os = "android"
+            )))]
             {
                 "error:unsupported".to_owned()
             }
@@ -2851,7 +2855,7 @@ pub fn main_get_common_sync(key: String) -> SyncReturn<String> {
     SyncReturn(main_get_common(key))
 }
 
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "android"))]
 fn push_update_me_error(error: String) {
     let data = HashMap::from([("name", "update-me".to_owned()), ("error", error)]);
     let _res = flutter::push_global_event(
@@ -2860,13 +2864,13 @@ fn push_update_me_error(error: String) {
     );
 }
 
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "android"))]
 fn verified_update_artifact_for_release_page_url(
     release_page_url: &str,
 ) -> ResultType<crate::update_metadata::VerifiedUpdateArtifact> {
     #[cfg(target_os = "windows")]
     let update_msi = crate::platform::windows::is_msi_installed()? && !crate::is_custom_client();
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "windows"))]
     let update_msi = false;
     let query = crate::updater::current_update_artifact_query(update_msi);
     crate::updater::verified_update_artifact_for_release_page_url(release_page_url, query)
@@ -2905,7 +2909,7 @@ pub fn main_set_common(_key: String, _value: String) {
             );
         });
     }
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "android"))]
     {
         use crate::updater::get_update_download_file_from_url;
         if _key == "download-new-version" {
@@ -2986,6 +2990,8 @@ pub fn main_set_common(_key: String, _value: String) {
                 &artifact.sha256,
                 Some(artifact.size),
             );
+            #[cfg(target_os = "android")]
+            let update_res = crate::updater::install_apk(&new_version_file, &artifact.sha256);
             if update_res.is_err() {
                 crate::updater::remove_update_file(&new_version_file);
             }
@@ -3104,6 +3110,11 @@ pub mod server_side {
                 let custom_client_config: String = custom_client_config.into();
                 crate::read_custom_client(&custom_client_config);
             }
+        }
+        // StrongDesk: ao arrancar com o telemóvel, ou depois de uma atualização, a parte Flutter não
+        // correu, e sem isto a app ligava-se como RustDesk aos servidores públicos.
+        if !crate::is_custom_client() {
+            crate::load_custom_client();
         }
         std::thread::spawn(move || start_server(true));
     }

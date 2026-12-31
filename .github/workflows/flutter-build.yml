@@ -1779,6 +1779,9 @@ jobs:
           name: librustdesk.so.${{ matrix.job.target }}
           path: ./target/${{ matrix.job.target }}/release/liblibrustdesk.so
 
+      # Strongiga: o versionCode segue o número da compilação, para o Android aceitar cada versão por cima da
+      # anterior. O 1000 passa à frente das que saíram antes, com o número do pubspec (73). Com --split-per-abi
+      # o Flutter soma-lhe 1000 (armv7), 2000 (arm64) ou 4000 (x86_64).
       - name: Build rustdesk
         shell: bash
         env:
@@ -1796,7 +1799,7 @@ jobs:
               cp ./target/${{ matrix.job.target }}/release/liblibrustdesk.so ./flutter/android/app/src/main/jniLibs/arm64-v8a/librustdesk.so
               # build flutter
               pushd flutter
-              flutter build apk "--${{ matrix.job.reltype }}" --target-platform android-arm64 --split-per-abi
+              flutter build apk "--${{ matrix.job.reltype }}" --build-number=$((1000 + STRONGIGA_BUILD)) --target-platform android-arm64 --split-per-abi
               mv build/app/outputs/flutter-apk/app-arm64-v8a-${{ matrix.job.reltype }}.apk ../rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}${{ matrix.job.suffix }}.apk
             ;;
             armv7-linux-androideabi)
@@ -1805,7 +1808,7 @@ jobs:
               cp ./target/${{ matrix.job.target }}/release/liblibrustdesk.so ./flutter/android/app/src/main/jniLibs/armeabi-v7a/librustdesk.so
               # build flutter
               pushd flutter
-              flutter build apk "--${{ matrix.job.reltype }}" --target-platform android-arm --split-per-abi
+              flutter build apk "--${{ matrix.job.reltype }}" --build-number=$((1000 + STRONGIGA_BUILD)) --target-platform android-arm --split-per-abi
               mv build/app/outputs/flutter-apk/app-armeabi-v7a-${{ matrix.job.reltype }}.apk ../rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}${{ matrix.job.suffix }}.apk
             ;;
             x86_64-linux-android)
@@ -1814,7 +1817,7 @@ jobs:
               cp ./target/${{ matrix.job.target }}/release/liblibrustdesk.so ./flutter/android/app/src/main/jniLibs/x86_64/librustdesk.so
               # build flutter
               pushd flutter
-              flutter build apk "--${{ matrix.job.reltype }}" --target-platform android-x64 --split-per-abi
+              flutter build apk "--${{ matrix.job.reltype }}" --build-number=$((1000 + STRONGIGA_BUILD)) --target-platform android-x64 --split-per-abi
               mv build/app/outputs/flutter-apk/app-x86_64-${{ matrix.job.reltype }}.apk ../rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}${{ matrix.job.suffix }}.apk
             ;;
             i686-linux-android)
@@ -1823,7 +1826,7 @@ jobs:
               cp ./target/${{ matrix.job.target }}/release/liblibrustdesk.so ./flutter/android/app/src/main/jniLibs/x86/librustdesk.so
               # build flutter
               pushd flutter
-              flutter build apk "--${{ matrix.job.reltype }}" --target-platform android-x86 --split-per-abi
+              flutter build apk "--${{ matrix.job.reltype }}" --build-number=$((1000 + STRONGIGA_BUILD)) --target-platform android-x86 --split-per-abi
               mv build/app/outputs/flutter-apk/app-x86-${{ matrix.job.reltype }}.apk ../rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}${{ matrix.job.suffix }}.apk
             ;;
           esac
@@ -1889,6 +1892,13 @@ jobs:
           echo "StrongDesk.apk a partir de $ORIGEM"
           cp "$ORIGEM" signed-apk/${{ env.STRONGIGA_EXE }}.apk
 
+      # Strongiga: o mesmo APK com o número da compilação, para publicar no portal das atualizações (publicar.ps1).
+      # Só com a chave da StronGiga: outro não se instalava por cima.
+      - name: Strongiga - APK numerado
+        if: env.UPLOAD_ARTIFACT == 'true' && matrix.job.arch == 'aarch64' && steps.sign-rustdesk.outputs.signedReleaseFile != ''
+        shell: bash
+        run: cp "${{ steps.sign-rustdesk.outputs.signedReleaseFile }}" "signed-apk/${{ env.STRONGIGA_EXE }}-${{ env.STRONGIGA_BUILD }}.apk"
+
       - name: Strongiga - publicar APK com nome fixo
         if: env.UPLOAD_ARTIFACT == 'true' && matrix.job.arch == 'aarch64'
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
@@ -1897,6 +1907,7 @@ jobs:
           tag_name: ${{ env.TAG_NAME }}
           files: |
             signed-apk/${{ env.STRONGIGA_EXE }}.apk
+            signed-apk/${{ env.STRONGIGA_EXE }}-${{ env.STRONGIGA_BUILD }}.apk
 
   build-rustdesk-android-universal:
     needs: [build-rustdesk-android]
@@ -2037,7 +2048,7 @@ jobs:
           fi
           # build flutter
           pushd flutter
-          flutter build apk "--${{ env.reltype }}" --target-platform android-arm64,android-arm,android-x64${{ env.x86_target }}
+          flutter build apk "--${{ env.reltype }}" --build-number=$((1000 + STRONGIGA_BUILD)) --target-platform android-arm64,android-arm,android-x64${{ env.x86_target }}
           popd
           mkdir -p signed-apk
           mv ./flutter/build/app/outputs/flutter-apk/app-${{ env.reltype }}.apk signed-apk/rustdesk-${{ env.VERSION }}-universal${{ env.suffix }}.apk

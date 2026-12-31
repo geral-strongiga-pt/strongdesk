@@ -7,7 +7,11 @@ use hbb_common::{bail, ResultType};
 const PORTAL: &str = "https://atualiza.sgweb.pt/strongdesk";
 
 /// Intervalo entre perguntas ao portal.
+#[cfg(not(target_os = "android"))]
 pub const CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60 * 60 * 6);
+/// Menor no Android: o tempo em que o telemóvel dorme não conta.
+#[cfg(target_os = "android")]
+pub const CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 /// Número da compilação no GitHub (o "#26"). 0 = compilada fora de lá: não procura versões.
 pub fn build() -> u32 {
@@ -16,9 +20,15 @@ pub fn build() -> u32 {
         .unwrap_or(0)
 }
 
-/// "strongdesk" ou "strongdesk-qs". Uma versão assinada para um não serve no outro.
+/// "strongdesk" ou "strongdesk-qs", com "-android" nos telemóveis. Uma versão assinada para um não
+/// serve nos outros.
 pub fn channel() -> String {
-    crate::get_app_name().to_lowercase()
+    let name = crate::get_app_name().to_lowercase();
+    if cfg!(target_os = "android") {
+        format!("{name}-android")
+    } else {
+        name
+    }
 }
 
 /// O ficheiro de uma versão é um instalador Inno Setup (res/instalador/StrongDesk.iss).
@@ -68,7 +78,8 @@ pub fn file_name_from_download_url(url: &str) -> Option<String> {
     let rest = url.strip_prefix(format!("{PORTAL}/{}/", channel()).as_str())?;
     let (build, name) = rest.split_once('/')?;
     check_build_number(build).ok()?;
-    let plain = name.ends_with(".exe")
+    let extension = if cfg!(target_os = "android") { ".apk" } else { ".exe" };
+    let plain = name.ends_with(extension)
         && !name.starts_with('.')
         && name
             .bytes()
@@ -99,26 +110,34 @@ fn machine() -> String {
 }
 
 /// Pergunta ao portal se há versão nova para este computador. Devolve a página dela, ou vazio.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "android"))]
 pub fn latest() -> ResultType<String> {
     use hbb_common::config::Config;
 
     if build() == 0 {
         return Ok(String::new());
     }
-    let id = if crate::is_server() {
-        Config::get_id()
-    } else {
-        crate::ipc::get_id()
-    };
+    #[cfg(windows)]
+    let (id, installed, machine) = (
+        if crate::is_server() {
+            Config::get_id()
+        } else {
+            crate::ipc::get_id()
+        },
+        crate::platform::is_installed(),
+        machine(),
+    );
+    // "Desativar" ainda não existe no Android: sem "maquina", o portal não responde "ativo".
+    #[cfg(target_os = "android")]
+    let (id, installed, machine) = (Config::get_id(), true, "");
     let url = format!("{PORTAL}/versao");
     let body = serde_json::json!({
         "canal": channel(),
         "versao": build(),
         "id": id,
         "computador": crate::common::hostname(),
-        "instalado": crate::platform::is_installed(),
-        "maquina": machine(),
+        "instalado": installed,
+        "maquina": machine,
     });
     let response = crate::hbbs_http::create_http_client_with_url_strict(&url)?
         .post(&url)
@@ -130,6 +149,7 @@ pub fn latest() -> ResultType<String> {
         bail!("StrongDesk update check failed: {}", response.status());
     }
     let answer: serde_json::Value = serde_json::from_slice(&response.bytes()?)?;
+    #[cfg(windows)]
     if let Some(active) = answer["ativo"].as_bool() {
         let value = if active { "" } else { "Y" };
         if hbb_common::config::LocalConfig::get_option(DISABLED) != value {
@@ -139,6 +159,10 @@ pub fn latest() -> ResultType<String> {
     let Some(page) = answer["pagina"].as_str() else {
         return Ok(String::new());
     };
+    // Só há APK para telemóveis de 64 bits.
+    if cfg!(target_os = "android") && std::env::consts::ARCH != "aarch64" {
+        return Ok(String::new());
+    }
     // Nunca se volta a uma versão anterior.
     if build_from_page_url(page)?.parse::<u32>()? <= build() {
         return Ok(String::new());
